@@ -5,6 +5,8 @@ import { env, getRequestId, logger, v2OrderStatusCode } from '@gaian-stellar-int
 import { type OrderRow } from '@gaian-stellar-integration/db';
 import axios, { type AxiosInstance } from 'axios';
 
+import { getWebhookToken, invalidateWebhookToken } from './webhook-service-token.js';
+
 // Webhook hand-off. This API POSTs every order status transition to
 // gaian-webhook's POST /internal/events; that service owns tenant endpoint
 // storage, HMAC signing and delivery retries to the tenant. Fire-and-forget:
@@ -85,15 +87,25 @@ export const publishOrderStatusEvent = async (
   };
   const body = buildBody(order, transition);
   const maxAttempts = env.GAIAN_WEBHOOK_RETRY_ATTEMPTS;
+  let reauthed = false;
 
   for (let attempt = 0; attempt <= maxAttempts; attempt++) {
     try {
+      const token = await getWebhookToken();
       const res = await client().request({
         method: 'POST',
         url: INTERNAL_EVENTS_PATH,
-        headers,
+        headers: { ...headers, Authorization: `Bearer ${token}` },
         data: body,
       });
+
+      if (res.status === 401 && !reauthed) {
+        reauthed = true;
+        invalidateWebhookToken();
+        logger.warn({ orderId: order.orderId }, 'gaian-webhook.token_refused_refreshing');
+        attempt--;
+        continue;
+      }
 
       if (res.status >= 200 && res.status < 300) {
         // gaian-webhook wraps every response as {requestId, data}, so read one level down.

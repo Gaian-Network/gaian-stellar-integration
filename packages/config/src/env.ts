@@ -97,6 +97,10 @@ export const env = cleanEnv(process.env, {
   GAIAN_WEBHOOK_URL: str({ default: '' }),
   GAIAN_WEBHOOK_TIMEOUT_MS: num({ default: 5_000 }),
   GAIAN_WEBHOOK_RETRY_ATTEMPTS: num({ default: 2 }),
+  KEYCLOAK_URL: str({ default: '' }),
+  KEYCLOAK_REALM: str({ default: '' }),
+  KEYCLOAK_CLIENT_ID: str({ default: '' }),
+  KEYCLOAK_CLIENT_SECRET: str({ default: '' }),
 
   STELLAR_HORIZON_URL: url({ default: 'https://horizon.stellar.org' }),
   STELLAR_NETWORK_PASSPHRASE: str({
