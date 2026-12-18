@@ -43,7 +43,13 @@ before(async () => {
     req.on('data', (c: Buffer) => (body += c.toString()));
     req.on('end', () => {
       received.push({ headers: req.headers, body });
-      res.statusCode = statuses.shift() ?? 200;
+      const status = statuses.shift() ?? 200;
+      if (status === 0) {
+        // 0 stands for a dropped connection (no HTTP answer at all).
+        req.socket.destroy();
+        return;
+      }
+      res.statusCode = status;
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ data: { status: 'accepted', matchedEndpoints: 1 } }));
     });
@@ -112,6 +118,20 @@ describe('webhook event publisher', () => {
     await publisher.publishOrderStatusEvent(order, transition);
     assert.ok(lines.length > 0);
     assert.ok(!JSON.stringify(lines).includes(FAKE_KEY));
+  });
+
+  it('never logs the key value when the connection fails', async () => {
+    const lines: unknown[] = [];
+    for (const level of ['warn', 'error', 'info'] as const) {
+      mock.method(logger, level, (...args: unknown[]) => void lines.push(args));
+    }
+    statuses = [0, 0, 0];
+    await publisher.publishOrderStatusEvent(order, transition);
+    const logged = JSON.stringify(lines);
+    assert.ok(lines.length >= 2);
+    assert.ok(logged.includes('network_error_retrying'));
+    assert.ok(logged.includes('network_error_dropped'));
+    assert.ok(!logged.includes(FAKE_KEY));
   });
 
   it('keeps retrying 5xx with the same attempt budget', async () => {

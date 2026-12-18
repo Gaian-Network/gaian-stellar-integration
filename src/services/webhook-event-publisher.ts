@@ -45,6 +45,16 @@ export interface OrderTransition {
   readonly status: string;
 }
 
+// The error object carries the request config, including the internal key
+// header, so only a short, safe summary is ever logged.
+const describeNetworkError = (err: unknown): { errorCode?: string; errorMessage: string } => {
+  const code = (err as { code?: unknown } | null)?.code;
+  return {
+    ...(typeof code === 'string' ? { errorCode: code } : {}),
+    errorMessage: err instanceof Error ? err.message : 'unknown error',
+  };
+};
+
 const buildBody = (order: OrderRow, transition: OrderTransition): Record<string, unknown> => ({
   eventType: EVENT_TYPE,
   subjectType: 'order',
@@ -144,12 +154,15 @@ export const publishOrderStatusEvent = async (
       return;
     } catch (err: unknown) {
       if (attempt < maxAttempts) {
-        logger.warn({ err, orderId: order.orderId, attempt }, 'gaian-webhook.network_error_retrying');
+        logger.warn(
+          { ...describeNetworkError(err), orderId: order.orderId, attempt },
+          'gaian-webhook.network_error_retrying',
+        );
         await sleepBackoff(attempt);
         continue;
       }
       logger.error(
-        { err, orderId: order.orderId, status: transition.status },
+        { ...describeNetworkError(err), orderId: order.orderId, status: transition.status },
         'gaian-webhook.network_error_dropped',
       );
       return;
